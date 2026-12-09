@@ -43,9 +43,6 @@
   th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
   th { color: var(--muted); font-weight: 600; }
   canvas { width: 100%; max-height: 330px; background: #0f172a; border-radius: 10px; border: 1px solid var(--border); }
-  .legend-row { display: flex; gap: 18px; font-size: 0.85rem; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
-  .legend-item { display: flex; align-items: center; gap: 6px; }
-  .swatch { width: 18px; height: 3px; display: inline-block; }
   .hidden { display: none; }
 </style>
 </head>
@@ -53,13 +50,13 @@
 <div class="container">
   <h1>Speech Intelligibility Listening Test</h1>
   <div class="subtitle">
-    Put on headphones in a quiet room and set your device volume to ~50%. Listen to 20 short sentences filtered at varying frequency cutoffs (100 Hz – 8,000 Hz) and type every word you hear. Capitalization, apostrophes, punctuation, and word order do not matter, though standard spelling and exact word endings (plurals/past tense) are required. You can replay each clip up to 5 times.
+    Put on headphones in a quiet room and set your device volume to ~50%. Listen to 20 short sentences filtered at varying frequency cutoffs (100 Hz – 8,000 Hz) and type every word you hear. Capitalization, apostrophes, punctuation, and word order do not matter, though standard spelling and exact word endings (plurals/past tense) are required. You can replay each clip up to 5 times. Before starting, enter <strong>P# - Name</strong> (e.g., <em>P10 - Alex</em>) if you would like your name included in the study, or just <strong>P#</strong> (e.g., <em>P10</em>) to remain anonymous.
   </div>
 
   <div id="setupPanel" class="card">
     <h2 style="margin-top:0; font-size:1.15rem;">1. Session Setup</h2>
-    <label for="participantId">Enter Your Name or Nickname</label>
-    <input type="text" id="participantId" placeholder="e.g., Alex" />
+    <label for="participantId">Enter P# - Name (to include your name in the study) or just P# (e.g., P10 - Alex or P10)</label>
+    <input type="text" id="participantId" placeholder="e.g., P10 - Alex or P10" />
 
     <div id="fileStatus" style="margin-top:14px;">
       <span class="status-pill">Loading 20 audio files...</span>
@@ -102,10 +99,6 @@
 
     <div style="margin-top:16px;">
       <canvas id="xyChart" width="800" height="310"></canvas>
-      <div class="legend-row">
-        <div class="legend-item"><span class="swatch" style="background:#38bdf8;"></span> Your Score</div>
-        <div class="legend-item"><span class="swatch" style="border-top:2px dashed #f59e0b;"></span> Reference Listener Average</div>
-      </div>
     </div>
 
     <div style="margin-top:16px; overflow-x:auto;">
@@ -154,15 +147,6 @@ const SENTENCES = [
 const FREQUENCIES = [
   100, 126, 159, 200, 252, 317, 399, 503, 633, 797,
   1004, 1264, 1592, 2005, 2525, 3180, 4005, 5044, 6352, 8000
-];
-
-// Reference psychometric curve for comparison on the final chart
-const REFERENCE_CURVE = [
-  { f: 100, p: 0 }, { f: 126, p: 0 }, { f: 159, p: 2 }, { f: 200, p: 5 },
-  { f: 252, p: 10 }, { f: 317, p: 18 }, { f: 399, p: 32 }, { f: 503, p: 52 },
-  { f: 633, p: 72 }, { f: 797, p: 85 }, { f: 1004, p: 92 }, { f: 1264, p: 96 },
-  { f: 1592, p: 98 }, { f: 2005, p: 99 }, { f: 2525, p: 100 }, { f: 3180, p: 100 },
-  { f: 4005, p: 100 }, { f: 5044, p: 100 }, { f: 6352, p: 100 }, { f: 8000, p: 100 }
 ];
 
 let audioBuffers = {};
@@ -225,7 +209,7 @@ function shuffle(arr) {
 document.getElementById("startBtn").addEventListener("click", () => {
   const pid = document.getElementById("participantId").value.trim();
   if (!pid) {
-    alert("Please enter your Name or Nickname first.");
+    alert("Please enter P# - Name or just P# first.");
     return;
   }
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -402,19 +386,6 @@ function drawChart(sorted) {
     ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
     ctx.fillText(freq + " Hz", x - 20, H - 16);
   });
-
-  // Reference comparison curve (dashed)
-  ctx.save();
-  ctx.strokeStyle = "rgba(245, 158, 11, 0.75)";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 5]);
-  ctx.beginPath();
-  REFERENCE_CURVE.forEach((pt, i) => {
-    const x = xPos(pt.f), y = yPos(pt.p);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.restore();
 
   // Participant curve
   ctx.strokeStyle = "#38bdf8";
