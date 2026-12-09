@@ -63,7 +63,7 @@
   <div class="guide-box">
     <strong>How to Run This Test:</strong>
     <ul>
-      <li><strong>Participant Label:</strong> Before starting, enter <strong>P# - Name</strong> (e.g., <em>P10 - Alex</em>) if you would like your name included in the study, or just <strong>P#</strong> (e.g., <em>P10</em>) to remain anonymous.</li>
+      <li><strong>Optional Name:</strong> Enter your name or initials below if you would like your name included alongside your participant ID in the study, or <strong>leave it blank</strong> to remain anonymous (a participant number will be assigned automatically).</li>
       <li><strong>Best Setup:</strong> Use a computer or laptop with <strong>headphones</strong> in a quiet room, and set your device volume to ~50%. (If you opened this inside the LinkedIn mobile app, open it in Safari or Chrome and make sure Silent Mode is off.)</li>
       <li><strong>Listen & Type:</strong> You will hear 20 short sentences—some clear and some heavily muffled. Click <strong>Play Audio</strong> (up to 5 replays allowed per clip) and type every word you recognize.</li>
       <li><strong>Scoring Rules:</strong> Capitalization, punctuation, apostrophes, word order, digits (<em>4</em> vs. <em>four</em>), and minor 1-letter typos are forgiven. Exact word endings (plurals/past tense) are scored.</li>
@@ -73,8 +73,8 @@
 
   <div id="setupPanel" class="card">
     <h2 style="margin-top:0; font-size:1.15rem;">1. Session Setup</h2>
-    <label for="participantId">Enter P# - Name (to include your name in the study) or just P# (e.g., P10 - Alex or P10)</label>
-    <input type="text" id="participantId" placeholder="e.g., P10 - Alex or P10" />
+    <label for="participantId">Your Name / Initials (optional — leave blank to remain anonymous)</label>
+    <input type="text" id="participantId" placeholder="Optional: e.g., Alex M. (or leave blank)" />
 
     <div id="fileStatus" style="margin-top:14px;">
       <span class="status-pill">Loading 20 audio files...</span>
@@ -99,4 +99,408 @@
     </div>
 
     <div style="margin-top:20px;">
-      <label for="responseInput">Type the words
+      <label for="responseInput">Type the words you heard (leave blank if you couldn't make out any words):</label>
+      <input type="text" id="responseInput" placeholder="Type sentence here..." autocomplete="off" />
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; margin-top:18px;">
+      <button id="nextBtn" class="success">Submit & Next Trial →</button>
+    </div>
+  </div>
+
+  <div id="resultsPanel" class="card hidden">
+    <div class="trial-header">
+      <h2 style="margin:0; font-size:1.2rem;">Test Complete — Your Intelligibility Curve</h2>
+      <button id="downloadCsvBtn" class="secondary">Download CSV</button>
+    </div>
+    <div id="syncStatus" style="margin-top:10px; font-size:0.95rem; color:var(--accent);"></div>
+
+    <div style="margin-top:16px;">
+      <canvas id="xyChart" width="800" height="310"></canvas>
+    </div>
+
+    <div style="margin-top:16px; overflow-x:auto;">
+      <table id="resultsTable">
+        <thead>
+          <tr>
+            <th>Trial</th>
+            <th>Sentence #</th>
+            <th>LPF Cutoff (Hz)</th>
+            <th>Words Correct</th>
+            <th>Percent Correct</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyoYzqM4oY-T8WNJZMsVTw4K_Hu4wH7ewmkibyIKfHvzZQPxG3P9PFqAOhadfuqNkhl/exec";
+
+const SENTENCES = [
+  { num: 1,  file: "CA01_01.wav", text: "The birch canoe slid on the smooth planks." },
+  { num: 2,  file: "CA01_02.wav", text: "Glue the sheet to the dark blue background." },
+  { num: 3,  file: "CA01_03.wav", text: "It's easy to tell the depth of a well." },
+  { num: 4,  file: "CA01_04.wav", text: "These days a chicken leg is a rare dish." },
+  { num: 5,  file: "CA01_05.wav", text: "Rice is often served in round bowls." },
+  { num: 6,  file: "CA01_06.wav", text: "The juice of lemons makes fine punch." },
+  { num: 7,  file: "CA01_07.wav", text: "The box was thrown beside the parked truck." },
+  { num: 8,  file: "CA01_08.wav", text: "The hogs were fed chopped corn and garbage." },
+  { num: 9,  file: "CA01_09.wav", text: "Four hours of steady worked faced us." },
+  { num: 10, file: "CA01_10.wav", text: "A large size in stockings is hard to sell." },
+  { num: 11, file: "CA02_01.wav", text: "The boy was there when the sun rose." },
+  { num: 12, file: "CA02_02.wav", text: "A rod is used to catch pink salmon." },
+  { num: 13, file: "CA02_03.wav", text: "The source of the huge river is the clear spring." },
+  { num: 14, file: "CA02_04.wav", text: "Kick the ball straight and follow through." },
+  { num: 15, file: "CA02_05.wav", text: "Help the woman get back to her feet." },
+  { num: 16, file: "CA02_06.wav", text: "A pot of tea helps to pass the evening." },
+  { num: 17, file: "CA02_07.wav", text: "Smoky fires lack flame and heat." },
+  { num: 18, file: "CA02_08.wav", text: "The soft cushion broke the man's fall." },
+  { num: 19, file: "CA02_09.wav", text: "The salt breeze came across from the sea." },
+  { num: 20, file: "CA02_10.wav", text: "The girl at the booth sold fifty bonds." }
+];
+
+const FREQUENCIES = [
+  100, 126, 159, 200, 252, 317, 399, 503, 633, 797,
+  1004, 1264, 1592, 2005, 2525, 3180, 4005, 5044, 6352, 8000
+];
+
+const WORD_ALIASES = {
+  worked: ["worked", "work"],
+  four: ["four", "4", "for"],
+  fifty: ["fifty", "50"],
+  through: ["through", "thru"],
+  sea: ["sea", "see"],
+  rose: ["rose", "rows"],
+  blue: ["blue", "blew"],
+  pink: ["pink"],
+  rod: ["rod", "rode"]
+};
+
+let audioBuffers = {};
+let audioCtx = null;
+let currentSource = null;
+let sessionTrials = [];
+let currentTrialIdx = 0;
+let playCount = 0;
+let results = [];
+let testInProgress = false;
+
+window.addEventListener("beforeunload", (e) => {
+  if (testInProgress) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
+async function preloadHostedAudio() {
+  const statusEl = document.getElementById("fileStatus");
+  const startBtn = document.getElementById("startBtn");
+  let loaded = 0;
+
+  for (const s of SENTENCES) {
+    try {
+      const resp = await fetch(`./${s.file}`);
+      if (resp.ok) {
+        audioBuffers[s.file] = await resp.arrayBuffer();
+        loaded++;
+        statusEl.innerHTML = `<span class="status-pill ${loaded === 20 ? 'ok' : ''}">${loaded} / 20 audio files ready</span>`;
+      }
+    } catch (_) {}
+  }
+  if (loaded === 20) startBtn.disabled = false;
+}
+
+window.addEventListener("DOMContentLoaded", preloadHostedAudio);
+
+document.getElementById("testToneBtn").addEventListener("click", async () => {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.value = 440;
+  gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.45);
+
+  document.getElementById("toneStatus").textContent =
+    "If you didn't hear a brief tone, turn off Silent Mode or open this link in Chrome/Safari.";
+});
+
+function shuffle(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+document.getElementById("startBtn").addEventListener("click", () => {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  const shuffledSentences = shuffle(SENTENCES);
+  const shuffledFreqs = shuffle(FREQUENCIES);
+
+  sessionTrials = shuffledSentences.map((s, idx) => ({
+    trial: idx + 1,
+    sentence: s,
+    frequencyCutoff: shuffledFreqs[idx]
+  }));
+
+  currentTrialIdx = 0;
+  results = [];
+  testInProgress = true;
+
+  document.getElementById("setupPanel").classList.add("hidden");
+  document.getElementById("trialPanel").classList.remove("hidden");
+  renderTrial();
+});
+
+function renderTrial() {
+  const t = sessionTrials[currentTrialIdx];
+  playCount = 0;
+  document.getElementById("trialBadge").textContent = `Trial ${t.trial} of 20`;
+  document.getElementById("responseInput").value = "";
+  document.getElementById("playBtn").disabled = false;
+  document.getElementById("replayBtn").disabled = true;
+  document.getElementById("responseInput").focus();
+}
+
+async function playCurrentAudio() {
+  if (playCount >= 6) return;
+  if (currentSource) {
+    try { currentSource.stop(); } catch (_) {}
+  }
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+
+  const t = sessionTrials[currentTrialIdx];
+  const rawBuffer = audioBuffers[t.sentence.file].slice(0);
+  const decoded = await audioCtx.decodeAudioData(rawBuffer);
+
+  const source = audioCtx.createBufferSource();
+  source.buffer = decoded;
+
+  let lastNode = source;
+  for (let i = 0; i < 4; i++) {
+    const biquad = audioCtx.createBiquadFilter();
+    biquad.type = "lowpass";
+    biquad.frequency.value = t.frequencyCutoff;
+    biquad.Q.value = 0.7071;
+    lastNode.connect(biquad);
+    lastNode = biquad;
+  }
+  lastNode.connect(audioCtx.destination);
+
+  currentSource = source;
+  source.start();
+  playCount++;
+
+  document.getElementById("playBtn").disabled = true;
+  document.getElementById("replayBtn").disabled = (playCount >= 6);
+}
+
+document.getElementById("playBtn").onclick = playCurrentAudio;
+document.getElementById("replayBtn").onclick = playCurrentAudio;
+
+function normalizeWords(str) {
+  return str
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function editDistance(a, b) {
+  const dp = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function isWordMatch(targetWord, userWord) {
+  const aliases = WORD_ALIASES[targetWord] || [targetWord];
+  if (aliases.includes(userWord)) return true;
+
+  if (targetWord.length >= 4 && userWord.length >= 4) {
+    if (targetWord.endsWith("s") !== userWord.endsWith("s")) return false;
+    if (targetWord.endsWith("ed") !== userWord.endsWith("ed")) return false;
+    if (editDistance(targetWord, userWord) === 1) return true;
+  }
+  return false;
+}
+
+function scoreResponse(targetText, userText) {
+  const targetWords = normalizeWords(targetText);
+  const userWords = normalizeWords(userText);
+
+  const remaining = [...userWords];
+  let correct = 0;
+  for (const w of targetWords) {
+    const idx = remaining.findIndex(uw => isWordMatch(w, uw));
+    if (idx !== -1) {
+      correct++;
+      remaining.splice(idx, 1);
+    }
+  }
+  return {
+    wordsCorrect: correct,
+    totalWords: targetWords.length,
+    percentCorrect: Number(((correct / targetWords.length) * 100).toFixed(2))
+  };
+}
+
+document.getElementById("nextBtn").onclick = () => {
+  const t = sessionTrials[currentTrialIdx];
+  const userInput = document.getElementById("responseInput").value;
+  const scored = scoreResponse(t.sentence.text, userInput);
+
+  results.push({
+    trial: t.trial,
+    sentenceNumber: t.sentence.num,
+    frequencyCutoff: t.frequencyCutoff,
+    wordsCorrect: scored.wordsCorrect,
+    percentCorrect: scored.percentCorrect
+  });
+
+  currentTrialIdx++;
+  if (currentTrialIdx < sessionTrials.length) {
+    renderTrial();
+  } else {
+    testInProgress = false;
+    showResults();
+  }
+};
+
+document.getElementById("responseInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("nextBtn").click();
+});
+
+function showResults() {
+  document.getElementById("trialPanel").classList.add("hidden");
+  document.getElementById("resultsPanel").classList.remove("hidden");
+
+  const sorted = [...results].sort((a, b) => a.frequencyCutoff - b.frequencyCutoff);
+  const tbody = document.querySelector("#resultsTable tbody");
+  tbody.innerHTML = "";
+  sorted.forEach(r => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${r.trial}</td>
+      <td>${r.sentenceNumber}</td>
+      <td>${r.frequencyCutoff}</td>
+      <td>${r.wordsCorrect}</td>
+      <td>${r.percentCorrect.toFixed(1)}%</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  drawChart(sorted);
+  pushToGoogleSheet(sorted);
+}
+
+function drawChart(sorted) {
+  const canvas = document.getElementById("xyChart");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const pad = { top: 24, right: 30, bottom: 46, left: 56 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const minLog = Math.log10(100);
+  const maxLog = Math.log10(8000);
+  const xPos = f => pad.left + ((Math.log10(f) - minLog) / (maxLog - minLog)) * plotW;
+  const yPos = p => pad.top + plotH - (p / 100) * plotH;
+
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "12px system-ui";
+
+  [0, 25, 50, 75, 100].forEach(pct => {
+    const y = yPos(pct);
+    ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+    ctx.fillText(pct + "%", 14, y + 4);
+  });
+
+  [100, 200, 500, 1000, 2000, 4000, 8000].forEach(freq => {
+    const x = xPos(freq);
+    ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+    ctx.fillText(freq + " Hz", x - 20, H - 16);
+  });
+
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  sorted.forEach((pt, i) => {
+    const x = xPos(pt.frequencyCutoff), y = yPos(pt.percentCorrect);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = "#22c55e";
+  sorted.forEach(pt => {
+    ctx.beginPath();
+    ctx.arc(xPos(pt.frequencyCutoff), yPos(pt.percentCorrect), 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+async function pushToGoogleSheet(sortedRows) {
+  const status = document.getElementById("syncStatus");
+  const rawName = document.getElementById("participantId").value.trim();
+  status.textContent = "Saving results to study spreadsheet...";
+
+  try {
+    await fetch(WEBHOOK_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        participantId: rawName,
+        rows: sortedRows
+      })
+    });
+    status.textContent = rawName
+      ? `✓ Results for "${rawName}" recorded with an assigned participant ID!`
+      : "✓ Anonymous results recorded with an assigned participant ID!";
+  } catch (err) {
+    status.textContent = `Network issue saving results: ${err.message}. Please click Download CSV.`;
+  }
+}
+
+document.getElementById("downloadCsvBtn").onclick = () => {
+  const rawName = document.getElementById("participantId").value.trim() || "Anonymous";
+  const sorted = [...results].sort((a, b) => a.frequencyCutoff - b.frequencyCutoff);
+  const header = "Trial,Sentence Number,Frequency Cutoff of Filter,Number of Words Correct,Percent Correct\n";
+  const body = sorted.map(r =>
+    `${r.trial},${r.sentenceNumber},${r.frequencyCutoff},${r.wordsCorrect},${r.percentCorrect}%`
+  ).join("\n");
+
+  const blob = new Blob([header + body], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `Speech_Intelligibility_${rawName}.csv`;
+  a.click();
+};
+</script>
+</body>
+</html>
