@@ -17,8 +17,15 @@
   * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
   body { background: var(--bg); color: var(--text); margin: 0; padding: 24px; }
   .container { max-width: 820px; margin: 0 auto; }
-  h1 { font-size: 1.55rem; margin: 0 0 6px; }
-  .subtitle { color: var(--muted); font-size: 0.92rem; margin-bottom: 20px; line-height: 1.55; }
+  h1 { font-size: 1.55rem; margin: 0 0 8px; }
+  .subtitle { color: var(--muted); font-size: 0.94rem; margin-bottom: 18px; line-height: 1.55; }
+  .guide-box {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 18px; margin-bottom: 18px; font-size: 0.9rem; line-height: 1.55; color: #cbd5e1;
+  }
+  .guide-box strong { color: var(--text); }
+  .guide-box ul { margin: 6px 0 0; padding-left: 20px; }
+  .guide-box li { margin-bottom: 5px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin-bottom: 18px; }
   label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 8px; }
   input[type="text"] {
@@ -50,13 +57,23 @@
 <div class="container">
   <h1>Speech Intelligibility Listening Test</h1>
   <div class="subtitle">
-    Put on headphones in a quiet room and set your device volume to ~50%. Listen to 20 short sentences filtered at varying frequency cutoffs (100 Hz – 8,000 Hz) and type every word you hear. Capitalization, apostrophes, punctuation, and word order do not matter, though standard spelling and exact word endings (plurals/past tense) are required. You can replay each clip up to 5 times. Before starting, enter <strong>P# - Name</strong> (e.g., <em>P10 - Alex</em>) if you would like your name included in the study, or just <strong>P#</strong> (e.g., <em>P10</em>) to remain anonymous.
+    A ~5-minute psychoacoustic listening experiment measuring how speech intelligibility changes across 20 low-pass filter cutoffs (100 Hz – 8,000 Hz).
+  </div>
+
+  <div class="guide-box">
+    <strong>How to Run This Test:</strong>
+    <ul>
+      <li><strong>Best Setup:</strong> Use a computer or laptop with <strong>headphones</strong> in a quiet room, and set your device volume to ~50%. (If you opened this inside the LinkedIn mobile app, open it in Safari or Chrome and make sure Silent Mode is off.)</li>
+      <li><strong>Listen & Type:</strong> You will hear 20 short sentences—some clear and some heavily muffled. Click <strong>Play Audio</strong> (up to 5 replays allowed per clip) and type every word you recognize.</li>
+      <li><strong>Scoring Rules:</strong> Capitalization, punctuation, apostrophes, word order, digits (<em>4</em> vs. <em>four</em>), and minor 1-letter typos are forgiven. Exact word endings (plurals/past tense) are scored.</li>
+      <li><strong>Complete in One Sitting:</strong> Do not refresh or hit the browser Back button during the test—your psychometric curve and study results submit automatically after Trial 20.</li>
+    </ul>
   </div>
 
   <div id="setupPanel" class="card">
     <h2 style="margin-top:0; font-size:1.15rem;">1. Session Setup</h2>
-    <label for="participantId">Enter P# - Name (to include your name in the study) or just P# (e.g., P10 - Alex or P10)</label>
-    <input type="text" id="participantId" placeholder="e.g., P10 - Alex or P10" />
+    <label for="participantId">Enter your Name / Initials (to include your name in the study) or type "Anonymous"</label>
+    <input type="text" id="participantId" placeholder="e.g., Alex M. or Anonymous" />
 
     <div id="fileStatus" style="margin-top:14px;">
       <span class="status-pill">Loading 20 audio files...</span>
@@ -151,8 +168,14 @@ const FREQUENCIES = [
 
 const WORD_ALIASES = {
   worked: ["worked", "work"],
-  four: ["four", "4"],
-  fifty: ["fifty", "50"]
+  four: ["four", "4", "for"],
+  fifty: ["fifty", "50"],
+  through: ["through", "thru"],
+  sea: ["sea", "see"],
+  rose: ["rose", "rows"],
+  blue: ["blue", "blew"],
+  pink: ["pink"],
+  rode: ["rod", "rode"]
 };
 
 let audioBuffers = {};
@@ -162,6 +185,15 @@ let sessionTrials = [];
 let currentTrialIdx = 0;
 let playCount = 0;
 let results = [];
+let testInProgress = false;
+
+// Warn participant if they try to refresh or close the tab mid-test
+window.addEventListener("beforeunload", (e) => {
+  if (testInProgress) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 async function preloadHostedAudio() {
   const statusEl = document.getElementById("fileStatus");
@@ -215,7 +247,7 @@ function shuffle(arr) {
 document.getElementById("startBtn").addEventListener("click", () => {
   const pid = document.getElementById("participantId").value.trim();
   if (!pid) {
-    alert("Please enter P# - Name or just P# first.");
+    alert("Please enter your Name / Initials or type 'Anonymous' first.");
     return;
   }
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -231,6 +263,7 @@ document.getElementById("startBtn").addEventListener("click", () => {
 
   currentTrialIdx = 0;
   results = [];
+  testInProgress = true;
 
   document.getElementById("setupPanel").classList.add("hidden");
   document.getElementById("trialPanel").classList.remove("hidden");
@@ -292,6 +325,34 @@ function normalizeWords(str) {
     .filter(Boolean);
 }
 
+// Levenshtein edit distance to forgive 1-letter typos on words >= 4 chars
+function editDistance(a, b) {
+  const dp = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function isWordMatch(targetWord, userWord) {
+  const aliases = WORD_ALIASES[targetWord] || [targetWord];
+  if (aliases.includes(userWord)) return true;
+
+  // Forgive a single-character typo on longer words while preserving plural/past-tense endings
+  if (targetWord.length >= 4 && userWord.length >= 4) {
+    if (targetWord.endsWith("s") !== userWord.endsWith("s")) return false;
+    if (targetWord.endsWith("ed") !== userWord.endsWith("ed")) return false;
+    if (editDistance(targetWord, userWord) === 1) return true;
+  }
+  return false;
+}
+
 function scoreResponse(targetText, userText) {
   const targetWords = normalizeWords(targetText);
   const userWords = normalizeWords(userText);
@@ -299,8 +360,7 @@ function scoreResponse(targetText, userText) {
   const remaining = [...userWords];
   let correct = 0;
   for (const w of targetWords) {
-    const aliases = WORD_ALIASES[w] || [w];
-    const idx = remaining.findIndex(uw => aliases.includes(uw));
+    const idx = remaining.findIndex(uw => isWordMatch(w, uw));
     if (idx !== -1) {
       correct++;
       remaining.splice(idx, 1);
@@ -330,6 +390,7 @@ document.getElementById("nextBtn").onclick = () => {
   if (currentTrialIdx < sessionTrials.length) {
     renderTrial();
   } else {
+    testInProgress = false;
     showResults();
   }
 };
@@ -413,7 +474,7 @@ function drawChart(sorted) {
 
 async function pushToGoogleSheet(sortedRows) {
   const status = document.getElementById("syncStatus");
-  const participantId = document.getElementById("participantId").value.trim() || "Participant";
+  const participantId = document.getElementById("participantId").value.trim() || "Anonymous";
   status.textContent = "Saving results to study spreadsheet...";
 
   try {
@@ -433,7 +494,7 @@ async function pushToGoogleSheet(sortedRows) {
 }
 
 document.getElementById("downloadCsvBtn").onclick = () => {
-  const participantId = document.getElementById("participantId").value.trim() || "Participant";
+  const participantId = document.getElementById("participantId").value.trim() || "Anonymous";
   const sorted = [...results].sort((a, b) => a.frequencyCutoff - b.frequencyCutoff);
   const header = "Trial,Sentence Number,Frequency Cutoff of Filter,Number of Words Correct,Percent Correct\n";
   const body = sorted.map(r =>
