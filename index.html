@@ -149,6 +149,12 @@ const FREQUENCIES = [
   1004, 1264, 1592, 2005, 2525, 3180, 4005, 5044, 6352, 8000
 ];
 
+const WORD_ALIASES = {
+  worked: ["worked", "work"],
+  four: ["four", "4"],
+  fifty: ["fifty", "50"]
+};
+
 let audioBuffers = {};
 let audioCtx = null;
 let currentSource = null;
@@ -293,7 +299,7 @@ function scoreResponse(targetText, userText) {
   const remaining = [...userWords];
   let correct = 0;
   for (const w of targetWords) {
-    const aliases = (w === "worked") ? ["worked", "work"] : [w];
+    const aliases = WORD_ALIASES[w] || [w];
     const idx = remaining.findIndex(uw => aliases.includes(uw));
     if (idx !== -1) {
       correct++;
